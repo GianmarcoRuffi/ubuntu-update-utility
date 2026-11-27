@@ -59,10 +59,9 @@ def _process(session,item,apply,home):
     elif not check.available:
         session.result(item.name,'nessun aggiornamento',item.version)
     elif not apply:
-        if check.source['format']=='deb':
-            offer(session,item,reason='Seleziona la riga per scaricare il DEB e verificare la versione.')
-        else:
-            session.emit('candidate',id=item.id,name=item.name,current=item.version or 'Non identificata',available=check.source['version'] or 'Nuovo contenuto AppImage',kind='Standalone',mode='automatic',path=item.root or item.path,homepage=item.homepage,icon=item.icon)
+        available=check.source['version'] or ('DEB da verificare' if check.source['format']=='deb' else 'Nuovo contenuto AppImage')
+        reason='La versione del DEB verrà verificata prima dell’installazione.' if check.source['format']=='deb' and not check.source['version'] else ''
+        session.emit('candidate',id=item.id,name=item.name,current=item.version or 'Non identificata',available=available,kind='Standalone',mode='automatic',path=item.root or item.path,homepage=item.homepage,icon=item.icon,reason=reason)
     else:
         if providers.install(session,item,check.source,home):
             if check.source.get('version') and check.source['format']=='archive':

@@ -39,8 +39,12 @@ Il pannello sinistro distingue:
   quelle senza una versione confrontabile, una fonte nota o un aggiornamento
   automatizzabile. La presenza qui non afferma che esista una versione nuova.
 
-Le fonti DEB che pubblicano solo un tag o un link compaiono nel gruppo Da verificare.
-L’utility legge la versione Debian completa dal file dopo la selezione.
+I DEB con una fonte riconosciuta (catalogo ufficiale, release GitHub univoca o
+link HTTPS già associato) compaiono come aggiornamenti automatici selezionabili.
+Se la fonte non dichiara una versione verificabile, la riga mostra **DEB da
+verificare**: dopo la selezione l’utility scarica il pacchetto, ne controlla
+prodotto, versione e architettura e chiede conferma prima dell’installazione.
+Fonti mancanti o ambigue restano nel percorso assistito.
 
 Le checkbox partono deselezionate. **Aggiorna selezionate** interviene soltanto
 sulle installazioni scelte. Non esistono esclusioni personali per FortiClient,

@@ -125,6 +125,18 @@ class ExecutableVerification(unittest.TestCase):
             with self.assertRaises(ValueError):providers.verify_executable(path)
 
 class GenericDebSource(unittest.TestCase):
+    def test_verified_generic_deb_source_is_listed_as_automatic(self):
+        item=Installation(package_identify('unlisted'),'Unlisted','/usr/bin/unlisted',version='1.0',package='unlisted',homepage='https://github.com/vendor/unlisted')
+        source=dict(format='deb',version='2.0',url='https://github.com/vendor/unlisted/releases/download/v2.0/unlisted_2.0_amd64.deb',name='unlisted_2.0_amd64.deb',page='https://github.com/vendor/unlisted/releases/tag/v2.0',sha256='a'*64)
+        with tempfile.TemporaryDirectory() as temp:
+            session=FakeSession()
+            with patch.object(providers,'check',return_value=providers.Check(source,available=True)):
+                standalone.process(session,item,False,Path(temp))
+        events=[json.loads(line) for line in session.stream.getvalue().splitlines()]
+        candidate=next(event for event in events if event['type']=='candidate')
+        self.assertEqual(candidate['mode'],'automatic')
+        self.assertEqual(candidate['available'],'2.0')
+
     def test_saved_direct_deb_is_downloaded_only_after_selection(self):
         url = 'https://vendor.example/latest?format=deb'
         with tempfile.TemporaryDirectory() as temp:
@@ -146,7 +158,8 @@ class GenericDebSource(unittest.TestCase):
                   patch('subprocess.check_output',return_value='amd64\n')):
                 standalone.process(session,item,False,home)
                 candidate = json.loads(session.stream.getvalue())
-                self.assertEqual(candidate['mode'], 'assisted')
+                self.assertEqual(candidate['mode'], 'automatic')
+                self.assertEqual(candidate['available'], 'DEB da verificare')
                 fetch.assert_not_called()
                 standalone.process(session,item,True,home)
                 fetch.assert_called_once()
