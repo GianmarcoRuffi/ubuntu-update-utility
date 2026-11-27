@@ -72,6 +72,27 @@ def apt_update(s,clean_after=True):
         s.result('APT', 'aggiornato')
         if clean_after: apt_cleanup(s,base)
 
+
+def apt_refresh(s):
+    args=['/usr/bin/apt-get','-o','DPkg::Lock::Timeout=60','-o','APT::Update::Error-Mode=any','update']
+    s.command(args)
+    s.result('Indici APT','aggiornati','Indici aggiornati; nessun pacchetto è stato installato.')
+
+
+def apt_check(s):
+    output=capture(['/usr/bin/apt','list','--upgradable'])
+    s.emit('log',text=output)
+    packages=[]
+    for line in output.splitlines():
+        match=re.match(r'^(\S+?)/\S+\s+\S+\s+\S+\s+\[upgradable from: .+\]$',line)
+        if match: packages.append(match[1])
+    if packages:
+        detail=f"{len(packages)} aggiornamenti negli indici APT locali: {', '.join(packages)}. Aggiorna sistema aggiorna gli indici prima dell’installazione."
+        s.result('APT','aggiornamento disponibile',detail)
+    else:
+        s.result('APT','nessun aggiornamento','Nessun aggiornamento negli indici APT locali. Aggiorna sistema li aggiorna prima dell’installazione.')
+
+
 def apt_cleanup(s,base=None):
     base=base or ['/usr/bin/apt-get','-o','DPkg::Lock::Timeout=60']
     status, detail = approve_apt_removals(s, base)
@@ -169,11 +190,18 @@ def snap_update(s, apply, selected=None):
         listing=capture(['/usr/bin/snap','list'])
         current={fields[0]:fields[1] for line in listing.splitlines()[1:] if len(fields:=line.split())>=2}
         held={fields[0] for line in listing.splitlines()[1:] if len(fields:=line.split())>=6 and 'held' in fields[-1]}
+        updates=[]
         for line in output.splitlines()[1:]:
             fields=line.split()
             if len(fields)<3 or fields[0] in held or not re.fullmatch(r'[a-z0-9][a-z0-9-]*',fields[0]): continue
             s.candidate('snap:'+fields[0],fields[0],current.get(fields[0],''),fields[1],'Snap')
+            updates.append((fields[0],current.get(fields[0],''),fields[1]))
         s.emit('log',text=output)
+        if updates:
+            detail='\n'.join(f'{name}: {installed} → {available}' for name,installed,available in updates)
+            s.result('Snap','aggiornamento disponibile',detail)
+        else:
+            s.result('Snap','nessun aggiornamento','snap refresh --list non segnala aggiornamenti installabili.')
         return
     import datetime
     hold=subprocess.run(['/usr/bin/snap','get','system','refresh.hold'],capture_output=True,text=True)
@@ -239,7 +267,7 @@ def main():
         except ImportError:
             from local_deb import main as local_main
         return local_main(Session())
-    if sys.argv[1:] not in ([],['--apply'],['--selected'],['--clean'],['--system']): return 2
+    if sys.argv[1:] not in ([],['--apply'],['--selected'],['--clean'],['--system'],['--refresh']): return 2
     mode=sys.argv[1] if sys.argv[1:] else '--check'
     apply=mode!='--check'
     selected=None
@@ -257,7 +285,13 @@ def main():
         if apply:
             lock = open('/run/ubuntu-update-utility.lock', 'w')
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        tasks = [('APT', lambda: apt_update(s))] if apply else [('APT', lambda: s.command(['/usr/bin/apt', 'list', '--upgradable']))]
+        if mode=='--refresh':
+            s.emit('stage',category='Aggiornamento indici APT',index=0,total=1)
+            try: apt_refresh(s)
+            except Exception as error: s.result('Indici APT','errore',str(error))
+            s.emit('summary',results=s.results,reboot=Path('/var/run/reboot-required').exists())
+            return int(any(item['status']=='errore' for item in s.results))
+        tasks = [('APT', lambda: apt_update(s))] if apply else [('APT', lambda: apt_check(s))]
         if shutil.which('snap'): tasks.append(('Snap', lambda: snap_update(s,apply)))
         if shutil.which('flatpak') and mode=='--apply':
             def flatpak():

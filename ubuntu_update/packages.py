@@ -59,9 +59,13 @@ def update_package(s, package, apply):
     arch = subprocess.check_output(['/usr/bin/dpkg','--print-architecture'], text=True).strip()
     source = sources.package_source(package, arch)
     if not apply:
-        s.emit('candidate',id='deb:'+package,name=package,current=version,available=source['version'] or 'Da verificare',kind='Standalone',mode='assisted')
-        s.result(package, 'verifica pacchetto richiesta',
-                 f"{version} → {source['version'] or 'ultima versione del produttore'}\n{source['page']}"); return
+        candidate=source['version']
+        if candidate and not sources.newer(candidate,version):
+            s.result(package,'nessun aggiornamento',version); return
+        mode='automatic' if candidate else 'assisted'
+        status='aggiornamento disponibile' if candidate else 'verifica pacchetto richiesta'
+        s.emit('candidate',id='deb:'+package,name=package,current=version,available=candidate or 'Da verificare',kind='Standalone',mode=mode)
+        s.result(package,status,f"{version} → {candidate or 'ultima versione del produttore'}\n{source['page']}"); return
     if app_running(package):
         s.result(package, 'intervento richiesto', 'Chiudere l’applicazione prima di aggiornarla.'); return
     with tempfile.TemporaryDirectory(prefix='ubuntu-update-deb-', dir='/var/tmp') as directory:

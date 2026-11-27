@@ -18,14 +18,15 @@ def _process(session,item,apply,home):
     profile=profiles.load(home).get(item.id,{})
     if profile.get('homepage'): item.homepage=profile['homepage']
     if item.package in DEBS and not (profiles.deb_url(profile) or profile.get('repository') or profile.get('manifest')):
-        if apply:assist(session,item,home);return
         try:
             try:
                 from .packages import update_package
             except ImportError:
                 from packages import update_package
-            update_package(session,item.package,False)
-        except (OSError,ValueError,KeyError) as error:offer(session,item,reason=str(error))
+            update_package(session,item.package,apply)
+        except (OSError,ValueError,KeyError) as error:
+            if apply:raise
+            offer(session,item,reason=str(error))
         return
     if item.provider=='builtin' and item.name in CATALOG and not profile.get('repository') and not profile.get('manifest'):
         if not item.version:

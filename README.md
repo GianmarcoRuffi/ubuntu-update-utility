@@ -17,8 +17,11 @@ Aprire **Ubuntu Update Utility** dal menu. Per il collegamento Desktop eseguire
 `python3 packaging/desktop-shortcut.py` dopo l’installazione. Il desktop potrebbe
 richiedere **Consenti avvio** al primo clic.
 
-All’apertura parte soltanto la ricerca. Non vengono installate applicazioni.
-Il pulsante **Cerca aggiornamenti** permette di ripeterla.
+All’apertura parte una ricerca senza autenticazione, basata sugli indici APT già
+presenti. Non vengono installate applicazioni. Il pulsante **Cerca aggiornamenti**
+aggiorna gli indici APT tramite Polkit e poi ripete la ricerca completa; questa
+operazione non installa pacchetti. Se l’autenticazione o il refresh falliscono,
+la scansione successiva non viene avviata.
 
 ## Lista e selezione
 

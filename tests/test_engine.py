@@ -8,6 +8,53 @@ class Safety(unittest.TestCase):
         self.assertFalse(protected_change('Inst curl (1)'))
         self.assertFalse(protected_change('Inst forticlient (1)'))
 
+from ubuntu_update import engine
+from tests_support import FakeSession
+
+class UpdateChecks(unittest.TestCase):
+    def test_apt_refresh_runs_only_index_update(self):
+        session=FakeSession()
+        engine.apt_refresh(session)
+        self.assertEqual(session.commands,[['/usr/bin/apt-get','-o','DPkg::Lock::Timeout=60','-o','APT::Update::Error-Mode=any','update']])
+
+    def test_refresh_mode_requires_root(self):
+        with patch('sys.argv',['engine.py','--refresh']),patch('ubuntu_update.engine.os.geteuid',return_value=1000):
+            self.assertEqual(engine.main(),1)
+
+    def test_apt_check_reports_packages_and_local_index_limit(self):
+        session=FakeSession()
+        output='Listing...\ndocker-desktop/noble 4.40.0 amd64 [upgradable from: 4.39.0]\n'
+        with patch('ubuntu_update.engine.capture',return_value=output):
+            engine.apt_check(session)
+        self.assertEqual(session.results[-1]['status'],'aggiornamento disponibile')
+        self.assertIn('docker-desktop',session.results[-1]['detail'])
+        self.assertIn('indici APT locali',session.results[-1]['detail'])
+
+    def test_apt_check_reports_no_updates_in_local_index(self):
+        session=FakeSession()
+        with patch('ubuntu_update.engine.capture',return_value='Listing...\n'):
+            engine.apt_check(session)
+        self.assertEqual(session.results[-1]['status'],'nessun aggiornamento')
+
+    def test_snap_check_reports_available_updates(self):
+        session=FakeSession()
+        with patch('ubuntu_update.engine.capture',side_effect=[
+            'Name Version Rev Size Publisher Notes\nhello-world 2.0 10 1MB vendor -\n',
+            'Name Version Rev Tracking Publisher Notes\nhello-world 1.0 9 latest/stable vendor -\n',
+        ]):
+            engine.snap_update(session,False)
+        self.assertEqual(session.results[-1]['status'],'aggiornamento disponibile')
+        self.assertIn('hello-world',session.results[-1]['detail'])
+
+    def test_snap_check_reports_no_updates(self):
+        session=FakeSession()
+        with patch('ubuntu_update.engine.capture',side_effect=[
+            'Name Version Rev Size Publisher Notes\n',
+            'Name Version Rev Tracking Publisher Notes\n',
+        ]):
+            engine.snap_update(session,False)
+        self.assertEqual(session.results[-1]['status'],'nessun aggiornamento')
+
 from ubuntu_update.engine import cleanup_plan
 from ubuntu_update.runtime import Session, Cancelled
 from unittest.mock import patch

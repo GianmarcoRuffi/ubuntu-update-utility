@@ -90,12 +90,36 @@ class PackageLifecycle(unittest.TestCase):
             request.return_value.__enter__.return_value.url = cdn
             standalone.process(session,item,False,Path(temp))
             self.assertIn('"id": "deb:discord"',session.stream.getvalue())
+            events=[json.loads(line) for line in session.stream.getvalue().splitlines()]
+            candidate=next(event for event in events if event['type']=='candidate')
+            self.assertEqual(candidate['mode'],'automatic')
             fetch.assert_not_called()
             packages.update_package(session,'discord',True)
             self.assertEqual(request.call_args.kwargs['method'], 'HEAD')
             confirm.assert_called_once()
         self.assertEqual(session.results[-1]['status'], 'aggiornato')
         self.assertFalse(Path(session.commands[0][-1]).exists())
+
+    def test_catalogued_deb_selection_uses_builtin_updater(self):
+        from ubuntu_update import packages, standalone
+        from ubuntu_update.inventory import Installation, package_identify
+
+        session=FakeSession()
+        item=Installation(package_identify('docker-desktop'),'Docker Desktop','/usr/bin/docker-desktop',package='docker-desktop')
+        with patch.object(packages,'update_package') as update,patch('ubuntu_update.standalone.assist') as assist:
+            standalone.process(session,item,True,Path('/tmp'))
+        update.assert_called_once_with(session,'docker-desktop',True)
+        assist.assert_not_called()
+
+    def test_catalogued_deb_does_not_list_older_vendor_version(self):
+        from ubuntu_update import packages
+
+        session=FakeSession()
+        source=dict(version='4.99.0-245822',name='docker-desktop-amd64.deb',url='https://desktop.docker.com/package.deb',sha256='digest',page='https://docs.docker.com/desktop/release-notes/')
+        with patch.object(packages,'installed',return_value='4.100.1-247138'),patch.object(packages,'repository_managed',return_value=False),patch('subprocess.check_output',return_value='amd64\n'),patch('ubuntu_update.sources.package_source',return_value=source):
+            packages.update_package(session,'docker-desktop',False)
+        self.assertFalse(any(json.loads(line)['type']=='candidate' for line in session.stream.getvalue().splitlines()))
+        self.assertEqual(session.results[-1]['status'],'nessun aggiornamento')
 
     def test_discord_rejects_an_unexpected_download_target(self):
         from ubuntu_update import sources

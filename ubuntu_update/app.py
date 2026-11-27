@@ -26,6 +26,8 @@ def build_commands(directory, action, selected):
     root = ['/usr/bin/pkexec', '/usr/lib/ubuntu-update-utility/helper']
     if action == 'scan':
         return [['/usr/bin/python3', str(directory / 'engine.py')], user]
+    if action == 'refresh-scan':
+        return [root + ['--refresh'], ['/usr/bin/python3', str(directory / 'engine.py')], user]
     if action == 'selected':
         commands = []
         if any(i.startswith(('snap:', 'deb:', 'flatpak-system:')) for i in selected):
@@ -108,7 +110,8 @@ class Utility(Adw.Application):
         box.append(self.panes)
         left = self.panel('Applicazioni disponibili')
         self.check = Gtk.Button(label='Cerca aggiornamenti')
-        self.check.connect('clicked', lambda _: self.start(action='scan'))
+        self.check.set_tooltip_text('Aggiorna gli indici APT con autenticazione di sistema, poi cerca gli aggiornamenti. Non installa pacchetti.')
+        self.check.connect('clicked', lambda _: self.start(action='refresh-scan'))
         left.append(self.check)
         hint = Gtk.Label(label='Standalone, Snap e Flatpak · APT separato', wrap=True, xalign=0)
         hint.add_css_class('dim-label')
@@ -267,7 +270,7 @@ class Utility(Adw.Application):
 
     def event(self, event, process):
         kind = event.get('type')
-        if kind == 'candidate' and self.action == 'scan':
+        if kind == 'candidate' and self.action in ('scan','refresh-scan'):
             self.candidates[event['id']] = event
         elif kind == 'completed':
             self.completed.add(event['id'])
@@ -327,7 +330,7 @@ class Utility(Adw.Application):
         self.outcomes = []
         self.completed = set()
         self.last_summary = None
-        if action == 'scan':
+        if action in ('scan','refresh-scan'):
             self.candidates = {}
             self.populate()
             self.empty.set_text('Ricerca in corso…')
@@ -345,7 +348,7 @@ class Utility(Adw.Application):
                 logpath = state / (datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.jsonl')
                 with open(logpath, 'x') as log:
                     os.chmod(logpath, 0o600)
-                    for command in commands:
+                    for command_index,command in enumerate(commands):
                         if self.cancelled:
                             break
                         reported_error=False
@@ -371,6 +374,8 @@ class Utility(Adw.Application):
                             break
                         if code and not reported_error:
                             GLib.idle_add(self.event, dict(type='result', category='Operazione', status='errore', detail=f'Il processo è terminato con codice {code}.'), None)
+                        if code and action=='refresh-scan' and command_index==0:
+                            break
                 GLib.idle_add(self.append, 'Registro: ' + str(logpath) + '\n')
             except Exception as error:
                 GLib.idle_add(self.event, dict(type='result', category='Operazione', status='errore', detail=str(error)), None)
@@ -380,9 +385,14 @@ class Utility(Adw.Application):
     def finished(self):
         self.running = False
         failed = any(item['status'] == 'errore' for item in self.outcomes)
-        if self.action == 'scan':
+        if self.action in ('scan','refresh-scan'):
             self.populate()
-            self.status.set_text(f"Ricerca terminata: {sum(c.get('mode')!='assisted' for c in self.candidates.values())} aggiornamenti, {sum(c.get('mode')=='assisted' for c in self.candidates.values())} verifiche assistite." + (' Alcune verifiche sono fallite: vedi i dettagli.' if failed else ''))
+            if self.action=='refresh-scan' and any(i['category']=='Autenticazione' and i['status']=='errore' for i in self.outcomes):
+                self.status.set_text('Autenticazione annullata; scansione non eseguita.')
+            elif self.action=='refresh-scan' and any(i['category']=='Indici APT' and i['status']=='errore' for i in self.outcomes):
+                self.status.set_text('Aggiornamento indici APT non riuscito; scansione non eseguita.')
+            else:
+                self.status.set_text(f"Ricerca terminata: {sum(c.get('mode')!='assisted' for c in self.candidates.values())} aggiornamenti, {sum(c.get('mode')=='assisted' for c in self.candidates.values())} verifiche assistite." + (' Alcune verifiche sono fallite: vedi i dettagli.' if failed else ''))
         else:
             if self.action == 'selected':
                 for identifier in self.completed:
